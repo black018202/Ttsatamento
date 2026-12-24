@@ -2582,8 +2582,9 @@ do
 			return
 		end
 
-		-- Projeta os oito cantos reais do corpo. Isso evita deslocamento em telas
-		-- mobile e mantém a caixa alinhada mesmo com câmera/ personagem rotacionados.
+		-- Usa o centro do HumanoidRootPart e uma altura mínima realista do avatar.
+		-- Em alguns celulares GetBoundingBox() retorna limites incompletos do rig;
+		-- isso fazia o ESP ficar curto e deslocado acima do personagem.
 		local okBounds, boundsCF, boundsSize = pcall(function()
 			return char:GetBoundingBox()
 		end)
@@ -2592,18 +2593,23 @@ do
 			return
 		end
 
+		local mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local bodyHeight = math.max(boundsSize.Y, 5.5)
+		local halfHeight = bodyHeight * 0.5
+		local halfWidth = math.max(boundsSize.X, 2.2) * 0.5
+		local halfDepth = math.max(boundsSize.Z, 1.2) * 0.5
+		local centerWorld = hrp.Position
 		local minX, minY = math.huge, math.huge
 		local maxX, maxY = -math.huge, -math.huge
 		local projectedCorners = 0
 		for _, sx in ipairs({ -1, 1 }) do
 			for _, sy in ipairs({ -1, 1 }) do
 				for _, sz in ipairs({ -1, 1 }) do
-					local cornerWorld = boundsCF:PointToWorldSpace(Vector3.new(
-						(boundsSize.X * 0.5) * sx,
-						(boundsSize.Y * 0.5) * sy,
-						(boundsSize.Z * 0.5) * sz
-					))
-					local cornerScreen, cornerVisible = Camera:WorldToViewportPoint(cornerWorld)
+					local localCorner = Vector3.new(halfWidth * sx, halfHeight * sy, halfDepth * sz)
+					local cornerWorld = boundsCF:PointToWorldSpace(localCorner)
+					-- Mantém a altura centrada no root para não depender do pivot do rig.
+					cornerWorld = Vector3.new(cornerWorld.X, centerWorld.Y + (halfHeight * sy), cornerWorld.Z)
+					local cornerScreen = Camera:WorldToViewportPoint(cornerWorld)
 					if cornerScreen.Z > 0 then
 						projectedCorners += 1
 						minX = math.min(minX, cornerScreen.X)
@@ -2615,6 +2621,16 @@ do
 			end
 		end
 		local rootScreen, rootVisible = Camera:WorldToViewportPoint(hrp.Position)
+		-- Drawing usa a origem da tela; no touch acrescenta o inset superior do Roblox.
+		if mobile then
+			local okInset, inset = pcall(function()
+				return game:GetService("GuiService"):GetGuiInset()
+			end)
+			if okInset and inset then
+				minY += inset.Y
+				maxY += inset.Y
+			end
+		end
 		if projectedCorners == 0 or rootScreen.Z <= 0 or (not rootVisible and
 			(maxX < 0 or minX > Camera.ViewportSize.X or maxY < 0 or minY > Camera.ViewportSize.Y)) then
 			esconderEntry(entry)
