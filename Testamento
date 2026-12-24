@@ -88,6 +88,7 @@ for _, name in ipairs({
 	"DracoswPremiumUI",
 	"DracoswBottomRightToastGui",
 	"DracoswMobileEspGui",
+	"DracoswESPOverlay",
 	"DracoswUltraFastWallGui",
 	"DracoswFloorSafe600Gui",
 	"DraculaSilentAimFOVOutline",
@@ -181,6 +182,7 @@ local state = {
 	espPlayer = false,
 	espNick = false,
 	espHealth = false,
+	espTracer = false,
 	autoColorNick = false,
 	espColorR = 170,
 	espColorG = 55,
@@ -263,6 +265,7 @@ local function salvarEstadoEsp()
 		espPlayer = state.espPlayer == true,
 		espNick = state.espNick == true,
 		espHealth = state.espHealth == true,
+		espTracer = state.espTracer == true,
 		autoColorNick = state.autoColorNick == true,
 		espColorR = tonumber(state.espColorR) or 170,
 		espColorG = tonumber(state.espColorG) or 55,
@@ -334,6 +337,9 @@ local function carregarEstadoEsp()
 
 				if type(decoded) == "table" and type(decoded.espHealth) == "boolean" then
 					state.espHealth = decoded.espHealth
+				end
+				if type(decoded) == "table" and type(decoded.espTracer) == "boolean" then
+					state.espTracer = decoded.espTracer
 				end
 
 				if type(decoded) == "table" and type(decoded.autoColorNick) == "boolean" then
@@ -2455,16 +2461,7 @@ do
 		end
 	end
 
-	-- // ESP Drawing (Box / Nick / Health) — substitui o sistema antigo
-	local hasDrawingSquare = pcall(function()
-		return Drawing.new("Square") ~= nil
-	end)
-	local hasDrawingText = pcall(function()
-		local t = Drawing.new("Text")
-		if t then t:Remove() end
-		return t ~= nil
-	end)
-
+	-- // ESP GUI (Box / Nick / Health / Tracers) baseado no sistema de referência
 	local COR_BOX_ROXO = Color3.fromRGB(168, 85, 247)
 	local COR_NICK_TEXTO = Color3.fromRGB(255, 255, 255)
 	local COR_BORDA_PRETA = Color3.fromRGB(10, 10, 14)
@@ -2472,84 +2469,101 @@ do
 	local COR_VIDA_BAIXA = Color3.fromRGB(220, 65, 80)
 	local DIST_MAX_ESP = 600
 
+	local espGui = Instance.new("ScreenGui")
+	espGui.Name = "DracoswESPOverlay"
+	espGui.ResetOnSpawn = false
+	espGui.IgnoreGuiInset = true
+	espGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	espGui.DisplayOrder = 5
+	espGui.Parent = guiParent
+
 	local espObjetos = {}
 
 	local function criarEspJogador(plr)
 		if not plr or plr == LocalPlayer or plr.Name == NICK_IGNORADO then return end
 		if espObjetos[plr] then return end
-		local entry = {
-			boxOutline = nil,
-			box = nil,
-			hpOutline = nil,
-			hpFill = nil,
-			nickDrawing = nil,
-		}
-		if hasDrawingSquare then
-			entry.boxOutline = Drawing.new("Square")
-			entry.boxOutline.Thickness = 3
-			entry.boxOutline.Filled = false
-			entry.boxOutline.Color = COR_BORDA_PRETA
-			entry.boxOutline.Visible = false
+		local entry = {}
 
-			entry.box = Drawing.new("Square")
-			entry.box.Thickness = 1.6
-			entry.box.Filled = false
-			entry.box.Color = COR_BOX_ROXO
-			entry.box.Visible = false
+		entry.box = Instance.new("Frame")
+		entry.box.Name = "ESPBox"
+		entry.box.BackgroundTransparency = 1
+		entry.box.BorderSizePixel = 0
+		entry.box.Visible = false
+		entry.box.ZIndex = 10
+		entry.box.Parent = espGui
+		local boxStroke = Instance.new("UIStroke")
+		boxStroke.Color = COR_BOX_ROXO
+		boxStroke.Thickness = 1.6
+		boxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		boxStroke.Parent = entry.box
+		entry.boxStroke = boxStroke
 
-			entry.hpOutline = Drawing.new("Square")
-			entry.hpOutline.Thickness = 1
-			entry.hpOutline.Filled = true
-			entry.hpOutline.Color = COR_BORDA_PRETA
-			entry.hpOutline.Visible = false
+		entry.hpBack = Instance.new("Frame")
+		entry.hpBack.BackgroundColor3 = COR_BORDA_PRETA
+		entry.hpBack.BorderSizePixel = 0
+		entry.hpBack.Visible = false
+		entry.hpBack.ZIndex = 11
+		entry.hpBack.Parent = espGui
+		entry.hpFill = Instance.new("Frame")
+		entry.hpFill.BackgroundColor3 = COR_VIDA_CHEIA
+		entry.hpFill.BorderSizePixel = 0
+		entry.hpFill.Visible = false
+		entry.hpFill.ZIndex = 12
+		entry.hpFill.Parent = espGui
 
-			entry.hpFill = Drawing.new("Square")
-			entry.hpFill.Thickness = 1
-			entry.hpFill.Filled = true
-			entry.hpFill.Color = COR_VIDA_CHEIA
-			entry.hpFill.Visible = false
-		end
-		if hasDrawingText then
-			local txt = Drawing.new("Text")
-			txt.Text = plr.Name
-			txt.Color = COR_NICK_TEXTO
-			txt.Outline = true
-			txt.OutlineColor = COR_BORDA_PRETA
-			txt.Center = true
-			txt.Size = 12
-			txt.Visible = false
-			if Drawing.Fonts and Drawing.Fonts.Plex then
-				txt.Font = Drawing.Fonts.Plex
-			end
-			entry.nickDrawing = txt
-		end
+		entry.nick = Instance.new("TextLabel")
+		entry.nick.BackgroundTransparency = 1
+		entry.nick.TextColor3 = COR_NICK_TEXTO
+		entry.nick.TextStrokeColor3 = COR_BORDA_PRETA
+		entry.nick.TextStrokeTransparency = 0.15
+		entry.nick.Font = Enum.Font.GothamBold
+		entry.nick.TextSize = 13
+		entry.nick.TextXAlignment = Enum.TextXAlignment.Center
+		entry.nick.Visible = false
+		entry.nick.ZIndex = 13
+		entry.nick.Parent = espGui
+
+		entry.info = Instance.new("TextLabel")
+		entry.info.BackgroundTransparency = 1
+		entry.info.TextColor3 = Color3.fromRGB(235, 235, 235)
+		entry.info.TextStrokeColor3 = COR_BORDA_PRETA
+		entry.info.TextStrokeTransparency = 0.2
+		entry.info.Font = Enum.Font.Gotham
+		entry.info.TextSize = 11
+		entry.info.TextXAlignment = Enum.TextXAlignment.Center
+		entry.info.Visible = false
+		entry.info.ZIndex = 13
+		entry.info.Parent = espGui
+
+		entry.tracer = Instance.new("Frame")
+		entry.tracer.BackgroundColor3 = COR_BOX_ROXO
+		entry.tracer.BorderSizePixel = 0
+		entry.tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+		entry.tracer.Visible = false
+		entry.tracer.ZIndex = 9
+		entry.tracer.Parent = espGui
+
 		espObjetos[plr] = entry
 	end
 
 	local function esconderEntry(entry)
 		if not entry then return end
-		if entry.boxOutline then entry.boxOutline.Visible = false end
-		if entry.box then entry.box.Visible = false end
-		if entry.hpOutline then entry.hpOutline.Visible = false end
-		if entry.hpFill then entry.hpFill.Visible = false end
-		if entry.nickDrawing then entry.nickDrawing.Visible = false end
+		for _, key in ipairs({"box", "hpBack", "hpFill", "nick", "info", "tracer"}) do
+			if entry[key] then entry[key].Visible = false end
+		end
 	end
 
 	local function destruirEspJogador(plr)
 		local entry = espObjetos[plr]
 		if not entry then return end
-		for _, key in ipairs({ "boxOutline", "box", "hpOutline", "hpFill", "nickDrawing" }) do
-			if entry[key] then
-				pcall(function() entry[key]:Remove() end)
-			end
+		for _, obj in pairs(entry) do
+			if typeof(obj) == "Instance" then pcall(function() obj:Destroy() end) end
 		end
 		espObjetos[plr] = nil
 	end
 
 	local function obterLimitesCorpo(char, hum, hrp)
-		local ok, cf, size = pcall(function()
-			return char:GetBoundingBox()
-		end)
+		local ok, cf, size = pcall(function() return char:GetBoundingBox() end)
 		if ok and cf and size and size.Y > 1 then
 			local halfY = size.Y * 0.5
 			local topWorld = cf.Position + Vector3.new(0, halfY, 0)
@@ -2558,137 +2572,92 @@ do
 			return topWorld, bottomWorld, widthRatio
 		end
 		local hip = (hum and hum.HipHeight > 0) and hum.HipHeight or 2
-		local topWorld = hrp.Position + Vector3.new(0, hip + 1.55, 0)
-		local bottomWorld = hrp.Position - Vector3.new(0, hip + 0.95, 0)
-		return topWorld, bottomWorld, 0.55
+		return hrp.Position + Vector3.new(0, hip + 1.55, 0), hrp.Position - Vector3.new(0, hip + 0.95, 0), 0.55
 	end
 
 	local function atualizarEspPlayer(plr)
 		local entry = espObjetos[plr]
-		if not entry then
-			criarEspJogador(plr)
-			entry = espObjetos[plr]
-			if not entry then return end
-		end
-		if not state.espPlayer and not state.espNick and not state.espHealth then
+		if not entry then criarEspJogador(plr); entry = espObjetos[plr] end
+		if not entry then return end
+		if not state.espPlayer and not state.espNick and not state.espHealth and not state.espTracer then
 			esconderEntry(entry)
 			return
 		end
+
 		local char = plr.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		if not Camera or not char or not hum or not hrp or hum.Health <= 0 then
+		if not Camera or not char or not hum or not hrp or hum.Health <= 0 then esconderEntry(entry); return end
+
+		-- O overlay ignora o inset; usa a mesma projeção de viewport do ESP de referência.
+		local topWorld, bottomWorld, widthRatio = obterLimitesCorpo(char, hum, hrp)
+		local topPos, topOn = Camera:WorldToViewportPoint(topWorld)
+		local bottomPos, bottomOn = Camera:WorldToViewportPoint(bottomWorld)
+		local rootPos, rootOn = Camera:WorldToViewportPoint(hrp.Position)
+		if not topOn or not bottomOn or not rootOn or topPos.Z <= 0 or bottomPos.Z <= 0 or rootPos.Z <= 0 then
 			esconderEntry(entry)
 			return
 		end
 
-		-- Usa o centro do HumanoidRootPart e uma altura mínima realista do avatar.
-		-- Em alguns celulares GetBoundingBox() retorna limites incompletos do rig;
-		-- isso fazia o ESP ficar curto e deslocado acima do personagem.
-		local okBounds, boundsCF, boundsSize = pcall(function()
-			return char:GetBoundingBox()
-		end)
-		if not okBounds or not boundsCF or not boundsSize then
-			esconderEntry(entry)
-			return
-		end
+		local distancia = (Camera.CFrame.Position - hrp.Position).Magnitude
+		if distancia > DIST_MAX_ESP then esconderEntry(entry); return end
+		local fatorDist = math.clamp(1 - distancia / DIST_MAX_ESP, 0.38, 1)
+		local altura = math.clamp(math.abs(bottomPos.Y - topPos.Y), 11, 340)
+		local largura = math.clamp(altura * widthRatio, 7, 220)
+		local centerX = (topPos.X + bottomPos.X) * 0.5
+		local x = math.floor(centerX - largura * 0.5 + 0.5)
+		local y = math.floor(math.min(topPos.Y, bottomPos.Y) + 0.5)
+		altura = math.floor(altura + 0.5)
+		largura = math.floor(largura + 0.5)
 
-		local mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-		local bodyHeight = math.max(boundsSize.Y, 5.5)
-		local halfHeight = bodyHeight * 0.5
-		local halfWidth = math.max(boundsSize.X, 2.2) * 0.5
-		local halfDepth = math.max(boundsSize.Z, 1.2) * 0.5
-		local centerWorld = hrp.Position
-		local minX, minY = math.huge, math.huge
-		local maxX, maxY = -math.huge, -math.huge
-		local projectedCorners = 0
-		for _, sx in ipairs({ -1, 1 }) do
-			for _, sy in ipairs({ -1, 1 }) do
-				for _, sz in ipairs({ -1, 1 }) do
-					local localCorner = Vector3.new(halfWidth * sx, halfHeight * sy, halfDepth * sz)
-					local cornerWorld = boundsCF:PointToWorldSpace(localCorner)
-					-- Mantém a altura centrada no root para não depender do pivot do rig.
-					cornerWorld = Vector3.new(cornerWorld.X, centerWorld.Y + (halfHeight * sy), cornerWorld.Z)
-					local cornerScreen = Camera:WorldToViewportPoint(cornerWorld)
-					if cornerScreen.Z > 0 then
-						projectedCorners += 1
-						minX = math.min(minX, cornerScreen.X)
-						minY = math.min(minY, cornerScreen.Y)
-						maxX = math.max(maxX, cornerScreen.X)
-						maxY = math.max(maxY, cornerScreen.Y)
-					end
-				end
-			end
-		end
-		local rootScreen, rootVisible = Camera:WorldToViewportPoint(hrp.Position)
-		-- Drawing usa a origem da tela; no touch acrescenta o inset superior do Roblox.
-		if mobile then
-			local okInset, inset = pcall(function()
-				return game:GetService("GuiService"):GetGuiInset()
-			end)
-			if okInset and inset then
-				minY += inset.Y
-				maxY += inset.Y
-			end
-		end
-		if projectedCorners == 0 or rootScreen.Z <= 0 or (not rootVisible and
-			(maxX < 0 or minX > Camera.ViewportSize.X or maxY < 0 or minY > Camera.ViewportSize.Y)) then
-			esconderEntry(entry)
-			return
-		end
+		entry.box.Position = UDim2.fromOffset(x, y)
+		entry.box.Size = UDim2.fromOffset(largura, altura)
+		entry.boxStroke.Thickness = math.clamp(1.0 + fatorDist * 0.6, 1, 1.6)
+		entry.box.Visible = state.espPlayer == true
 
-		local distancia = math.max(1, (Camera.CFrame.Position - hrp.Position).Magnitude)
-		local fatorDist = math.clamp(1 - (distancia / DIST_MAX_ESP), 0.38, 1)
-		local x = math.floor(minX + 0.5)
-		local y = math.floor(minY + 0.5)
-		local largura = math.floor(math.clamp(maxX - minX, 7, 220) + 0.5)
-		local altura = math.floor(math.clamp(maxY - minY, 11, 340) + 0.5)
-
-		if state.espPlayer and entry.box then
-			local boxThick = math.clamp(1.0 + fatorDist * 0.9, 1.0, 2.2)
-			entry.boxOutline.Thickness = boxThick + 1.0
-			entry.boxOutline.Size = Vector2.new(largura, altura)
-			entry.boxOutline.Position = Vector2.new(x, y)
-			entry.boxOutline.Visible = true
-			entry.box.Thickness = boxThick
-			entry.box.Size = Vector2.new(largura, altura)
-			entry.box.Position = Vector2.new(x, y)
-			entry.box.Visible = true
-		elseif entry.box then
-			entry.boxOutline.Visible = false
-			entry.box.Visible = false
-		end
-
-		if state.espHealth and entry.hpFill then
+		if state.espHealth then
 			local pct = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
 			local barWidth = math.clamp(altura * 0.052, 2, 4)
 			local gap = math.clamp(altura * 0.04, 2, 5)
-			local border = 1
 			local barX = x - barWidth - gap
-			entry.hpOutline.Size = Vector2.new(barWidth + border * 2, altura + border * 2)
-			entry.hpOutline.Position = Vector2.new(barX - border, y - border)
-			entry.hpOutline.Visible = true
+			entry.hpBack.Position = UDim2.fromOffset(barX - 1, y - 1)
+			entry.hpBack.Size = UDim2.fromOffset(barWidth + 2, altura + 2)
+			entry.hpBack.Visible = true
 			local fillH = math.max(2, math.floor(altura * pct + 0.5))
-			entry.hpFill.Size = Vector2.new(barWidth, fillH)
-			entry.hpFill.Position = Vector2.new(barX, y + (altura - fillH))
-			entry.hpFill.Color = pct > 0.35 and COR_VIDA_CHEIA or COR_VIDA_BAIXA
+			entry.hpFill.Position = UDim2.fromOffset(barX, y + altura - fillH)
+			entry.hpFill.Size = UDim2.fromOffset(barWidth, fillH)
+			entry.hpFill.BackgroundColor3 = pct > 0.35 and COR_VIDA_CHEIA or COR_VIDA_BAIXA
 			entry.hpFill.Visible = true
-		elseif entry.hpFill then
-			entry.hpOutline.Visible = false
-			entry.hpFill.Visible = false
+		else
+			entry.hpBack.Visible = false; entry.hpFill.Visible = false
 		end
 
-		if state.espNick and entry.nickDrawing then
-			local fontSize = math.clamp(math.floor(13.5 * fatorDist + 0.5), 9, 14)
-			local gapNick = 2
-			local nickX = x + (largura * 0.5)
-			local metros = math.floor(distancia + 0.5)
-			entry.nickDrawing.Text = plr.Name .. " [" .. tostring(metros) .. "m]"
-			entry.nickDrawing.Size = fontSize
-			entry.nickDrawing.Position = Vector2.new(nickX, y - fontSize - gapNick)
-			entry.nickDrawing.Visible = true
-		elseif entry.nickDrawing then
-			entry.nickDrawing.Visible = false
+		local metros = math.floor(distancia + 0.5)
+		if state.espNick then
+			entry.nick.Text = plr.Name
+			entry.nick.TextSize = math.clamp(math.floor(13.5 * fatorDist + 0.5), 9, 14)
+			entry.nick.Position = UDim2.fromOffset(x - 35, y - 20)
+			entry.nick.Size = UDim2.fromOffset(largura + 70, 18)
+			entry.nick.Visible = true
+		else
+			entry.nick.Visible = false
+		end
+
+		entry.info.Text = (state.espHealth and ("HP: " .. tostring(math.floor(hum.Health + 0.5)) .. " | ") or "") .. tostring(metros) .. "m"
+		entry.info.Position = UDim2.fromOffset(x - 35, y + altura + 2)
+		entry.info.Size = UDim2.fromOffset(largura + 70, 16)
+		entry.info.Visible = state.espPlayer or state.espHealth or state.espNick
+
+		if state.espTracer then
+			local origin = Vector2.new(Camera.ViewportSize.X * 0.5, 0)
+			local target = Vector2.new(rootPos.X, rootPos.Y)
+			local delta = target - origin
+			entry.tracer.Position = UDim2.fromOffset((origin.X + target.X) * 0.5, (origin.Y + target.Y) * 0.5)
+			entry.tracer.Size = UDim2.fromOffset(delta.Magnitude, 1)
+			entry.tracer.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+			entry.tracer.Visible = true
+		else
+			entry.tracer.Visible = false
 		end
 	end
 
@@ -3454,7 +3423,7 @@ do
 	end
 
 	local EspSec = CreateSection(Tabs["ESP"].Page, "Visualização")
-	CreateToggle(EspSec, "Esp", "", state.espPlayer, function(isEnabled)
+	CreateToggle(EspSec, "Esp Box", "", state.espPlayer, function(isEnabled)
 		state.espPlayer = isEnabled == true
 		salvarEstadoEsp()
 	end)
@@ -3464,6 +3433,10 @@ do
 	end)
 	CreateToggle(EspSec, "Esp health", "", state.espHealth, function(isEnabled)
 		state.espHealth = isEnabled == true
+		salvarEstadoEsp()
+	end)
+	CreateToggle(EspSec, "Tracers", "", state.espTracer, function(isEnabled)
+		state.espTracer = isEnabled == true
 		salvarEstadoEsp()
 	end)
 end
@@ -4505,11 +4478,9 @@ do
 		local runLabel = isFirstRun and "1ª execução" or "Loop"
 
 		if isFirstRun then
-			local _, seatNow = getSeatedVehicleContext()
-			if not seatNow then
-				mostrarAvisoPretoDireitaEmbaixo("Pegue Um veiculo para iniciar Contrabando", 4)
-				return false, "Pegue Um veiculo para iniciar Contrabando"
-			end
+			setContrabandoStatus(runLabel .. " -> entre em um veículo para ir à garagem...", false)
+			local okEnterGarage, errEnterGarage = enterVehicleTwice(runLabel, myRunId)
+			if not okEnterGarage then return false, errEnterGarage end
 			if not interruptibleWait(1, myRunId) then return false, "Processo interrompido." end
 			setContrabandoStatus(runLabel .. " -> tp carro para a garagem...", false)
 			local okCarGarage, errCarGarage = moveVehicleBy700StudHops(ContrabandoConfig.KombeSpawnPos, myRunId)
@@ -4564,6 +4535,7 @@ do
 		if farmActive then return end
 		farmRunId += 1; local myRunId = farmRunId; farmActive = true; vehicleMissingRestartRequested = false
 		setContrabandoStatus("Iniciando auto farm contrabando...", false)
+		mostrarAvisoPretoDireitaEmbaixo("Entre em um veículo qualquer!", 4)
 		task.spawn(function()
 			while not isRunCancelled(myRunId) do
 				vehicleMissingRestartRequested = false
@@ -4577,9 +4549,6 @@ do
 					continue
 				end
 				if not okCycle then
-					if cycleErr == "Pegue Um veiculo para iniciar Contrabando" then
-						stopContrabandoFarm("Erro: " .. tostring(cycleErr)); return
-					end
 					if loopEnabled then
 						hasCompletedFirstRun = false
 						setContrabandoStatus("Sem carro para entrar -> resetando e iniciando do zero...", true)
@@ -4610,17 +4579,7 @@ do
 	end)
 
 	autoContrabandoToggle = CreateToggle(EventSec, "Auto farm contrabando", "", false, function(isEnabled)
-		if isEnabled then
-			local _, seatNow = getSeatedVehicleContext()
-			if not seatNow then
-				mostrarAvisoPretoDireitaEmbaixo("Pegue Um veiculo para iniciar Contrabando", 4)
-				autoContrabandoToggle:SetState(false, false)
-				return
-			end
-			startContrabandoFarm()
-		else
-			stopContrabandoFarm("Desativado")
-		end
+		if isEnabled then startContrabandoFarm() else stopContrabandoFarm("Desativado") end
 	end)
 
 	CreateToggle(EventSec, "Loop automatico", "", true, function(isEnabled)
@@ -4679,54 +4638,11 @@ do
 	local caixasAssaltadasCount = 0
 	local lastCandyIdxTracked = nil
 	local candyCountLbl = nil
-	local startCandyLoop
-	local candyDeathConnection = nil
 
 	local function updateCaixasAssaltadasLabel()
 		if candyCountLbl and candyCountLbl.Parent then
 			candyCountLbl.Text = string.format('Quantas caixas assaltados: <font color="#a855f7">%d</font>', caixasAssaltadasCount)
 		end
-	end
-
-	local function resetCandyProgress()
-		caixasAssaltadasCount = 0
-		lastCandyIdxTracked = nil
-		updateCaixasAssaltadasLabel()
-	end
-
-	local function monitorCandyCharacter(character)
-		if candyDeathConnection then
-			candyDeathConnection:Disconnect()
-			candyDeathConnection = nil
-		end
-		local humanoid = character and (character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 10))
-		if humanoid then
-			candyDeathConnection = humanoid.Died:Connect(function()
-				if not candyAssaltarEnabled then return end
-				candyRunId += 1
-				candyCooldownSkipFlag = false
-				resetCandyProgress()
-				setCandyStatus("Personagem morreu -> aguardando renascimento...", true)
-			end)
-		end
-	end
-
-	lp.CharacterAdded:Connect(function(character)
-		monitorCandyCharacter(character)
-		if not candyAssaltarEnabled then return end
-		candyRunId += 1
-		resetCandyProgress()
-		setCandyStatus("Personagem renasceu -> reiniciando da caixa 1...", false)
-		task.spawn(function()
-			local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 10)
-			if humanoid and humanoid.Health > 0 and candyAssaltarEnabled then
-				startCandyLoop()
-			end
-		end)
-	end)
-
-	if lp.Character then
-		task.defer(monitorCandyCharacter, lp.Character)
 	end
 
 	local function registrarAvancoCaixaCandy(idx)
@@ -4856,7 +4772,7 @@ do
 		end)
 	end
 
-	startCandyLoop = function()
+	local function startCandyLoop()
 		candyRunId += 1
 		local myRunId = candyRunId
 		candyCooldownSkipFlag = false
@@ -4963,8 +4879,7 @@ do
 
 				if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 
-				-- 4) Loop continuo dos 10 caixinhas (mesmos tempos / prompts)
-				while candyAssaltarEnabled and candyRunId == myRunId do
+				-- 4) Loop dos 10 caixinhas (mesmos tempos / prompts)
 				for idx, pair in ipairs(CANDY_PAIRS) do
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					registrarAvancoCaixaCandy(idx)
@@ -4998,8 +4913,7 @@ do
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					if skipped2 or not okWait2 then continue end
 				end
-				-- ao terminar a caixa 10, o while reinicia a sequência na caixa 1
-				end
+				-- loop volta pro 1
 			end
 		end)
 	end
@@ -5007,7 +4921,6 @@ do
 	local candyToggle = CreateToggle(CandySec, "CANDY ASSALTAR", "", false, function(isEnabled)
 		candyAssaltarEnabled = (isEnabled == true)
 		if candyAssaltarEnabled then
-			resetCandyProgress()
 			startCandyLoop()
 		else
 			candyRunId += 1
@@ -5315,7 +5228,6 @@ do
 		unfreezeCharacter(char, humanoid)
 		if humanoid and humanoid.Parent then humanoid.Sit = false; humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end
 		registerCollectedWeapon(matchedWeapon)
-		task.wait(1.2)
 		isTeleporting = false
 		return true
 	end
