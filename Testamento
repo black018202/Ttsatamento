@@ -2577,34 +2577,56 @@ do
 		local char = plr.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		if not Camera or not hum or not hrp or hum.Health <= 0 then
+		if not Camera or not char or not hum or not hrp or hum.Health <= 0 then
 			esconderEntry(entry)
 			return
 		end
-		-- Drawing usa coordenadas de viewport em todos os dispositivos.
-		-- WorldToScreenPoint inclui o GuiInset e desloca o ESP no mobile.
-		local function projetarPosicao(worldPosition)
-			return Camera:WorldToViewportPoint(worldPosition)
-		end
-		local rootPos, onScreen = projetarPosicao(hrp.Position)
-		if not onScreen or rootPos.Z <= 0 then
+
+		-- Projeta os oito cantos reais do corpo. Isso evita deslocamento em telas
+		-- mobile e mantém a caixa alinhada mesmo com câmera/ personagem rotacionados.
+		local okBounds, boundsCF, boundsSize = pcall(function()
+			return char:GetBoundingBox()
+		end)
+		if not okBounds or not boundsCF or not boundsSize then
 			esconderEntry(entry)
 			return
 		end
-		local camPos = Camera.CFrame.Position
-		local distancia = math.max(1, (camPos - hrp.Position).Magnitude)
+
+		local minX, minY = math.huge, math.huge
+		local maxX, maxY = -math.huge, -math.huge
+		local projectedCorners = 0
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sy in ipairs({ -1, 1 }) do
+				for _, sz in ipairs({ -1, 1 }) do
+					local cornerWorld = boundsCF:PointToWorldSpace(Vector3.new(
+						(boundsSize.X * 0.5) * sx,
+						(boundsSize.Y * 0.5) * sy,
+						(boundsSize.Z * 0.5) * sz
+					))
+					local cornerScreen, cornerVisible = Camera:WorldToViewportPoint(cornerWorld)
+					if cornerScreen.Z > 0 then
+						projectedCorners += 1
+						minX = math.min(minX, cornerScreen.X)
+						minY = math.min(minY, cornerScreen.Y)
+						maxX = math.max(maxX, cornerScreen.X)
+						maxY = math.max(maxY, cornerScreen.Y)
+					end
+				end
+			end
+		end
+		local rootScreen, rootVisible = Camera:WorldToViewportPoint(hrp.Position)
+		if projectedCorners == 0 or rootScreen.Z <= 0 or (not rootVisible and
+			(maxX < 0 or minX > Camera.ViewportSize.X or maxY < 0 or minY > Camera.ViewportSize.Y)) then
+			esconderEntry(entry)
+			return
+		end
+
+		local distancia = math.max(1, (Camera.CFrame.Position - hrp.Position).Magnitude)
 		local fatorDist = math.clamp(1 - (distancia / DIST_MAX_ESP), 0.38, 1)
-		local topWorld, bottomWorld, widthRatio = obterLimitesCorpo(char, hum, hrp)
-		local topPos = projetarPosicao(topWorld)
-		local bottomPos = projetarPosicao(bottomWorld)
-		local alturaBruta = math.abs(bottomPos.Y - topPos.Y)
-		local altura = math.clamp(alturaBruta * (0.58 + fatorDist * 0.42), 11, 340)
-		local largura = math.clamp(altura * widthRatio, 7, 220)
-		local centerX = (topPos.X + bottomPos.X) * 0.5
-		local x = math.floor(centerX - (largura * 0.5) + 0.5)
-		local y = math.floor(math.min(topPos.Y, bottomPos.Y) + 0.5)
-		altura = math.floor(altura + 0.5)
-		largura = math.floor(largura + 0.5)
+		local x = math.floor(minX + 0.5)
+		local y = math.floor(minY + 0.5)
+		local largura = math.floor(math.clamp(maxX - minX, 7, 220) + 0.5)
+		local altura = math.floor(math.clamp(maxY - minY, 11, 340) + 0.5)
 
 		if state.espPlayer and entry.box then
 			local boxThick = math.clamp(1.0 + fatorDist * 0.9, 1.0, 2.2)
@@ -2641,7 +2663,6 @@ do
 		end
 
 		if state.espNick and entry.nickDrawing then
-			-- letra um pouco mais grossa (só um pouco)
 			local fontSize = math.clamp(math.floor(13.5 * fatorDist + 0.5), 9, 14)
 			local gapNick = 2
 			local nickX = x + (largura * 0.5)
