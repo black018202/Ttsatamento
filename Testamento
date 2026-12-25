@@ -6565,6 +6565,13 @@ do
 
 	local function tpComSitRapido(targetCFrame, sitMs)
         if typeof(targetCFrame) ~= "CFrame" then return false end
+        local _, _, myRoot = getCharacterParts()
+        if not myRoot then return false end
+        local distancia = (myRoot.Position - targetCFrame.Position).Magnitude
+        -- O tween normal aceita no máximo 110 studs; acima disso, aproxima em etapas.
+        if distancia > TP_TWEEN_RANGE then
+            return teleportTweenSitByHops(targetCFrame.Position, 109, 0.05, nil, false)
+        end
         return teleportTweenSit(targetCFrame.Position, false)
     end
 
