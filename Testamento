@@ -692,6 +692,17 @@ ToggleBtn.MouseButton1Click:Connect(function()
 	playToggleClickAnimation()
 end)
 
+-- Tecla Left Alt: abrir/fechar a interface do Dracula Hub
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed or UserInputService:GetFocusedTextBox() then return end
+	if input.KeyCode == Enum.KeyCode.LeftAlt then
+		MainFrame.Size = MAIN_FRAME_SIZE
+		MainFrame.Visible = not MainFrame.Visible
+		syncToggleBtnSymbol()
+		playToggleClickAnimation()
+	end
+end)
+
 local function makeDraggable(frame, dragHandle)
 	local dragging, dragInput, dragStart, startPos
 	dragHandle.InputBegan:Connect(function(input)
@@ -1406,23 +1417,34 @@ local function teleportTweenSit(targetPos, addGroundOffset, speedOverride)
     return success and completed == true
 end
 
--- TP por hops (mesmo sistema do TPTool, 109 studs por salto, espera entre hops)
-local function teleportTweenSitByHops(targetPos, hopDist, waitBetween, speedOverride)
+-- TP por hops (mesmo tween do TPTool, 109 studs na horizontal e 1s entre hops)
+-- Mantem a altura atual durante os saltos para nao descer enquanto avanca.
+local function teleportTweenSitByHops(targetPos, hopDist, waitBetween, speedOverride, followTargetHeight)
 	hopDist = tonumber(hopDist) or 109
 	waitBetween = tonumber(waitBetween) or 1
 	if not isValidVector3(targetPos) then return false end
 	local safety = 0
+	local _, _, initialRoot = getCharacterParts()
+	local initialY = initialRoot and initialRoot.Position.Y or targetPos.Y
+	local initialHorizontal = initialRoot and Vector3.new(targetPos.X - initialRoot.Position.X, 0, targetPos.Z - initialRoot.Position.Z).Magnitude or 0
 	while safety < 200 do
 		safety += 1
 		local _, hum, root = getCharacterParts()
 		if not hum or not root or hum.Health <= 0 then return false end
-		local distance = (targetPos - root.Position).Magnitude
-		if distance <= hopDist then
+		local horizontalDir = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z)
+		local horizontalDistance = horizontalDir.Magnitude
+		if horizontalDistance <= hopDist then
 			return teleportTweenSit(targetPos, false, speedOverride)
 		end
-		local dir = (targetPos - root.Position)
-		if dir.Magnitude < 0.1 then return true end
-		local nextPos = root.Position + dir.Unit * hopDist
+		if horizontalDistance < 0.1 then return teleportTweenSit(targetPos, false, speedOverride) end
+		local stepDistance = math.min(hopDist, horizontalDistance)
+		local nextHorizontal = root.Position + horizontalDir.Unit * stepDistance
+		local nextY = root.Position.Y
+		if followTargetHeight and initialHorizontal > 0 then
+			local progress = math.clamp((initialHorizontal - horizontalDistance + stepDistance) / initialHorizontal, 0, 1)
+			nextY = initialY + (targetPos.Y - initialY) * progress
+		end
+		local nextPos = Vector3.new(nextHorizontal.X, nextY, nextHorizontal.Z)
 		if not teleportTweenSit(nextPos, false, speedOverride) then
 			return false
 		end
@@ -2467,7 +2489,7 @@ do
 	local COR_BORDA_PRETA = Color3.fromRGB(10, 10, 14)
 	local COR_VIDA_CHEIA = Color3.fromRGB(42, 215, 110)
 	local COR_VIDA_BAIXA = Color3.fromRGB(220, 65, 80)
-	local DIST_MAX_ESP = 600
+	local DIST_MAX_ESP = 900
 
 	local espGui = Instance.new("ScreenGui")
 	espGui.Name = "DracoswESPOverlay"
@@ -3519,7 +3541,7 @@ do
 			while farmLixeiroEnabled and farmLixeiroRunId == myRunId do
 				for _, coord in ipairs(LIXEIRO_COORDS) do
 					if not farmLixeiroEnabled or farmLixeiroRunId ~= myRunId then return end
-					teleportCharacterToPosition(coord)
+					teleportTweenSitByHops(coord, 90, 1.2, 90)
 					if not waitFarmLixeiro(5, myRunId) then return end
 					for _ = 1, 3 do
 						if not farmLixeiroEnabled or farmLixeiroRunId ~= myRunId then return end
@@ -3567,7 +3589,7 @@ do
 		local myRunId = autoPescarRunId
 		task.spawn(function()
 			if not autoPescarEnabled or autoPescarRunId ~= myRunId then return end
-			teleportCharacterToPosition(PESCAR_COORD)
+			teleportTweenSitByHops(PESCAR_COORD, 90, 1.2, 90)
 			if not autoPescarEnabled or autoPescarRunId ~= myRunId then return end
 			equiparVaraUmaVez()
 			while autoPescarEnabled and autoPescarRunId == myRunId do
@@ -4779,9 +4801,9 @@ do
 		candyVeiculoLongeFlag = false
 		task.spawn(function()
 			while candyAssaltarEnabled and candyRunId == myRunId do
-				-- 1) TP ate a garagem em hops de 109 studs, 1s entre cada hop, tween velocidade 90
-				setCandyStatus("Indo para garagem (TP 109 studs)...", false)
-				if not teleportTweenSitByHops(CANDY_GARAGE, 109, 1, 90) then
+				-- 1) TP ate a garagem em hops de 90 studs, 1.2s entre cada hop, tween velocidade 90
+				setCandyStatus("Indo para garagem (TP 90 studs)...", false)
+				if not teleportTweenSitByHops(CANDY_GARAGE, 90, 1.2, 90, true) then
 					setCandyStatus("Falha no TP ate a garagem", true)
 					task.wait(1)
 					continue
@@ -4873,7 +4895,7 @@ do
 					task.wait(0.35)
 				else
 					setCandyStatus("Sem veiculo no assento -> TP a pe...", true)
-					teleportTweenSitByHops(CANDY_CAR_DEST, 109, 1)
+					teleportTweenSitByHops(CANDY_CAR_DEST, 90, 1.2, 90, true)
 					task.wait(0.3)
 				end
 
@@ -4886,7 +4908,7 @@ do
 					candyCooldownSkipFlag = false
 
 					setCandyStatus(string.format("Ponto %d/%d -> local (1/2, 2s)...", idx, #CANDY_PAIRS), false)
-					teleportTweenSitByHops(pair.localPos, 109, 1)
+					teleportTweenSitByHops(pair.localPos, 90, 1.2, 90, true)
 					local okWaitLocal, skippedLocal = waitCandySeconds(2, myRunId)
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					if skippedLocal or not okWaitLocal then continue end
@@ -4894,13 +4916,13 @@ do
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 
 					setCandyStatus(string.format("Ponto %d/%d -> escondido (9.8s)...", idx, #CANDY_PAIRS), false)
-					teleportTweenSitByHops(pair.hidePos, 109, 1)
+					teleportTweenSitByHops(pair.hidePos, 90, 1.2, 90, true)
 					local okWait1, skipped1 = waitCandySeconds(9.8, myRunId)
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					if skipped1 or not okWait1 then continue end
 
 					setCandyStatus(string.format("Ponto %d/%d -> local (2/2, 2s)...", idx, #CANDY_PAIRS), false)
-					teleportTweenSitByHops(pair.localPos, 109, 1)
+					teleportTweenSitByHops(pair.localPos, 90, 1.2, 90, true)
 					local okWaitLocal2, skippedLocal2 = waitCandySeconds(2, myRunId)
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					if skippedLocal2 or not okWaitLocal2 then continue end
@@ -4908,7 +4930,7 @@ do
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 
 					setCandyStatus(string.format("Ponto %d/%d -> escondido (15s)...", idx, #CANDY_PAIRS), false)
-					teleportTweenSitByHops(pair.hidePos, 109, 1)
+					teleportTweenSitByHops(pair.hidePos, 90, 1.2, 90, true)
 					local okWait2, skipped2 = waitCandySeconds(15, myRunId)
 					if not candyAssaltarEnabled or candyRunId ~= myRunId then return end
 					if skipped2 or not okWait2 then continue end
@@ -5969,7 +5991,7 @@ do
 	local invUpdateEvt = invFolder and invFolder:FindFirstChild("InvUpdateEvt")
 	local fimRevistaRem = invFolder and invFolder:FindFirstChild("FimRevistaRem")
 
-	local MAX_DISTANCIA_DETECCAO = 111
+	local MAX_DISTANCIA_DETECCAO = 140
 	local TEMPO_RETENCAO_DETECCAO = 2
 	local WL_ITENS_SAVE_FILE = "Dracula_WL_Itens_Config.json"
 
@@ -6554,11 +6576,20 @@ do
 		return hum.Health <= 0 or hum:GetState() == Enum.HumanoidStateType.Dead
 	end
 
-	local function detectarHeadNaMira(maxFovPx)
+	local function detectarHeadNaMira(maxFovPx, posicaoTela)
 		local cam = Workspace.CurrentCamera
 		if not cam then return nil, nil end
-		local mousePos = UserInputService:GetMouseLocation()
+		local mousePos
+		if posicaoTela then
+			mousePos = posicaoTela
+		elseif UserInputService.TouchEnabled then
+			-- No celular, usa o centro da tela como referência da mira.
+			mousePos = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+		else
+			mousePos = UserInputService:GetMouseLocation()
+		end
 		local bestHead, bestPlayer, bestDist = nil, nil, maxFovPx or 240
+		if UserInputService.TouchEnabled then bestDist = math.max(bestDist, 320) end
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= lp and alvoAindaNoServidor(p) then
 				local char = p.Character
@@ -6639,9 +6670,12 @@ do
 	Players.PlayerAdded:Connect(monitorarMortePorHead)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or not ativo then return end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			local _, alvoPlayer = detectarHeadNaMira(240)
+		if not ativo then return end
+		local tipoToque = input.UserInputType == Enum.UserInputType.Touch
+		if gameProcessed and not tipoToque then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or tipoToque then
+			local posicaoToque = tipoToque and Vector2.new(input.Position.X, input.Position.Y) or nil
+			local _, alvoPlayer = detectarHeadNaMira(240, posicaoToque)
 			if alvoPlayer then marcarHeadTiro(alvoPlayer) end
 		end
 	end)
@@ -6701,10 +6735,32 @@ do
 		return false, false, false
 	end
 
+	local function obterPosicaoAtualCorpo(alvoPlayer)
+		if not alvoPlayer then return nil end
+		local char = alvoPlayer.Character
+		if not char then return nil end
+		-- prioriza partes que acompanham o corpo morto quando desliza
+		local part = char:FindFirstChild("HumanoidRootPart")
+			or char:FindFirstChild("UpperTorso")
+			or char:FindFirstChild("Torso")
+			or char:FindFirstChild("LowerTorso")
+			or char:FindFirstChild("Head")
+		if not part or not part:IsA("BasePart") then
+			for _, d in ipairs(char:GetDescendants()) do
+				if d:IsA("BasePart") then
+					part = d
+					break
+				end
+			end
+		end
+		if not part then return nil end
+		return part.CFrame
+	end
+
 	local function executarCicloRevista(alvoPlayer)
 		if processando or not alvoAindaNoServidor(alvoPlayer) or coletasAtivas[alvoPlayer.UserId] then return end
 		if not estaSemVida(alvoPlayer) then return end
-		if not dentroDoAlcance(alvoPlayer) then setRevistaStatus("Alvo fora de 111 studs"); return end
+		if not dentroDoAlcance(alvoPlayer) then setRevistaStatus("Alvo fora de 140 studs"); return end
 
 		local _, hum, hrp = getCharacterParts()
 		if not hrp or not hum or hum.Health <= 0 then return end
@@ -6727,8 +6783,15 @@ do
 			end
 
 			setRevistaStatus("TP para " .. alvoNome .. "...")
-			-- 1º TP
-			if not tpComSitRapido(alvoHRP.CFrame * CFrame.new(0, 0, 2.5)) then
+			-- espera o corpo estabilizar e pega a posição ATUAL (pode ter deslizado)
+			task.wait(0.18)
+			local cfAtual = obterPosicaoAtualCorpo(alvoPlayer)
+			if not cfAtual then
+				voltarParaOrigemRevista(origemCFrame, "Corpo sumiu")
+				return
+			end
+			-- 1º TP na posição atual do corpo
+			if not tpComSitRapido(cfAtual * CFrame.new(0, 0, 2.5)) then
 				voltarParaOrigemRevista(origemCFrame, "Falha no TP")
 				return
 			end
@@ -6739,16 +6802,15 @@ do
 				return
 			end
 
-			-- 2º TP só se ainda > 24m
+			-- 2º TP só se ainda > 24m (posição atual do corpo)
 			do
 				local _, _, myRootAfter = getCharacterParts()
-				local alvoChar2 = alvoPlayer.Character
-				local alvoHRP2 = alvoChar2 and (alvoChar2:FindFirstChild("HumanoidRootPart") or alvoChar2:FindFirstChild("Torso") or alvoChar2:FindFirstChild("UpperTorso"))
-				if myRootAfter and alvoHRP2 then
-					local distAfter = (myRootAfter.Position - alvoHRP2.Position).Magnitude
+				local cf2 = obterPosicaoAtualCorpo(alvoPlayer)
+				if myRootAfter and cf2 then
+					local distAfter = (myRootAfter.Position - cf2.Position).Magnitude
 					if distAfter > 24 then
 						setRevistaStatus("2º TP (" .. string.format("%.0f", distAfter) .. "m)...")
-						tpComSitRapido(alvoHRP2.CFrame * CFrame.new(0, 0, 2.5))
+						tpComSitRapido(cf2 * CFrame.new(0, 0, 2.5))
 						task.wait(0.05)
 					end
 				end
@@ -6780,14 +6842,13 @@ do
 					return
 				end
 				setRevistaStatus("Revista negada — retentando TP...")
-				local alvoCharN = alvoPlayer.Character
-				local alvoHRPN = alvoCharN and (alvoCharN:FindFirstChild("HumanoidRootPart") or alvoCharN:FindFirstChild("Torso") or alvoCharN:FindFirstChild("UpperTorso"))
-				if not alvoHRPN or alvoSumiu() then
+				local cfN = obterPosicaoAtualCorpo(alvoPlayer)
+				if not cfN or alvoSumiu() then
 					voltarParaOrigemRevista(origemCFrame, "Não achou player — voltando origem", 1.2)
 					return
 				end
-				-- mesmo sistema de TP (sit + 300ms)
-				if not tpComSitRapido(alvoHRPN.CFrame * CFrame.new(0, 0, 2.5)) then
+				-- mesmo sistema de TP na posição atual do corpo
+				if not tpComSitRapido(cfN * CFrame.new(0, 0, 2.5)) then
 					voltarParaOrigemRevista(origemCFrame, "Falha no re-TP — voltando origem", 1.2)
 					return
 				end
@@ -6799,9 +6860,9 @@ do
 				-- 2º TP se ainda > 24m
 				do
 					local _, _, myRootR = getCharacterParts()
-					local aHRP = alvoPlayer.Character and (alvoPlayer.Character:FindFirstChild("HumanoidRootPart") or alvoPlayer.Character:FindFirstChild("Torso") or alvoPlayer.Character:FindFirstChild("UpperTorso"))
-					if myRootR and aHRP and (myRootR.Position - aHRP.Position).Magnitude > 24 then
-						tpComSitRapido(aHRP.CFrame * CFrame.new(0, 0, 2.5))
+					local cfR = obterPosicaoAtualCorpo(alvoPlayer)
+					if myRootR and cfR and (myRootR.Position - cfR.Position).Magnitude > 24 then
+						tpComSitRapido(cfR * CFrame.new(0, 0, 2.5))
 						task.wait(0.05)
 					end
 				end
